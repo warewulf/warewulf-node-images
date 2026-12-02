@@ -1,6 +1,6 @@
 .PHONY: all
-all: Containerfile-10.1
 all: Containerfile-10.2
+all: Containerfile-10.3
 
 .PHONY: clean
 clean:
@@ -9,5 +9,5 @@ clean:
 Containerfile-10.%: Containerfile-vault
 	env release=10.$* envsubst '$$release' <Containerfile-vault >$@
 
-Containerfile-10.2: Containerfile-fixed
-	env release=10.2 envsubst '$$release' <Containerfile-fixed >$@
+Containerfile-10.3: Containerfile-fixed
+	env release=10.3 envsubst '$$release' <Containerfile-fixed >$@
