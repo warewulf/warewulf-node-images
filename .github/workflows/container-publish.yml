@@ -30,20 +30,20 @@ jobs:
           - {os: rockylinux,  version: "8.9",    context: rockylinux-8,    file: rockylinux-8/Containerfile-8.9}
           - {os: rockylinux,  version: "8.10",   context: rockylinux-8,    file: rockylinux-8/Containerfile-8.10}
           - {os: rockylinux,  version: "9",      context: rockylinux-9,    file: rockylinux-9/Containerfile}
-          - {os: rockylinux,  version: "9.7",    context: rockylinux-9,    file: rockylinux-9/Containerfile-9.7}
           - {os: rockylinux,  version: "9.8",    context: rockylinux-9,    file: rockylinux-9/Containerfile-9.8}
+          - {os: rockylinux,  version: "9.9",    context: rockylinux-9,    file: rockylinux-9/Containerfile-9.9}
           - {os: rockylinux,  version: "10",     context: rockylinux-10,   file: rockylinux-10/Containerfile}
-          - {os: rockylinux,  version: "10.1",   context: rockylinux-10,   file: rockylinux-10/Containerfile-10.1}
           - {os: rockylinux,  version: "10.2",   context: rockylinux-10,   file: rockylinux-10/Containerfile-10.2}
+          - {os: rockylinux,  version: "10.3",   context: rockylinux-10,   file: rockylinux-10/Containerfile-10.3}
           - {os: almalinux,   version: "8",      context: almalinux-8,     file: almalinux-8/Containerfile}
           - {os: almalinux,   version: "8.9",    context: almalinux-8,     file: almalinux-8/Containerfile-8.9}
           - {os: almalinux,   version: "8.10",   context: almalinux-8,     file: almalinux-8/Containerfile-8.10}
           - {os: almalinux,   version: "9",      context: almalinux-9,     file: almalinux-9/Containerfile}
-          - {os: almalinux,   version: "9.7",    context: almalinux-9,     file: almalinux-9/Containerfile-9.7}
           - {os: almalinux,   version: "9.8",    context: almalinux-9,     file: almalinux-9/Containerfile-9.8}
+          - {os: almalinux,   version: "9.9",    context: almalinux-9,     file: almalinux-9/Containerfile-9.9}
           - {os: almalinux,   version: "10",     context: almalinux-10,    file: almalinux-10/Containerfile}
-          - {os: almalinux,   version: "10.1",   context: almalinux-10,    file: almalinux-10/Containerfile-10.1}
           - {os: almalinux,   version: "10.2",   context: almalinux-10,    file: almalinux-10/Containerfile-10.2}
+          - {os: almalinux,   version: "10.3",   context: almalinux-10,    file: almalinux-10/Containerfile-10.3}
           - {os: leap,        version: "15",     context: leap,            file: leap/Containerfile-15}
           - {os: leap,        version: "16",     context: leap,            file: leap/Containerfile-16.0}
           - {os: leap,        version: "16.0",   context: leap,            file: leap/Containerfile-16.0}
