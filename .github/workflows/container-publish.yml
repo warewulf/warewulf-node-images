@@ -119,7 +119,9 @@ jobs:
           name: digests-${{ matrix.image.os }}-${{ matrix.image.version }}-${{ matrix.arch.platform_pair }}
           path: /tmp/digests/*
           if-no-files-found: error
-          retention-days: 1
+          # Kept past a day so "Re-run failed jobs" still finds the other builds' digests;
+          # with them expired, the merge job writes tags from the re-run builds alone.
+          retention-days: 7
 
 
   # Combine per-arch digests into a multi-arch manifest index, then sign.
