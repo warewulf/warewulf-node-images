@@ -16,7 +16,93 @@ on:
 
 
 jobs:
+  # Decide which images this run builds. Pull requests and pushes build only the
+  # images whose inputs changed; schedules, manual runs and new refs build all.
+  #
+  # An image's inputs are its own Containerfile, everything else in its context
+  # directory (Makefile, Containerfile templates, excludes, image_exit.sh) and
+  # this workflow. A changed file under a context rebuilds every image in that
+  # context, unless the file is another image's own Containerfile.
+  changes:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    outputs:
+      images: ${{ steps.select.outputs.images }}
+      any: ${{ steps.select.outputs.any }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Select images to build
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMAGES: |
+            [
+              {"os": "rockylinux", "version": "8",      "context": "rockylinux-8",    "file": "rockylinux-8/Containerfile"},
+              {"os": "rockylinux", "version": "8.9",    "context": "rockylinux-8",    "file": "rockylinux-8/Containerfile-8.9"},
+              {"os": "rockylinux", "version": "8.10",   "context": "rockylinux-8",    "file": "rockylinux-8/Containerfile-8.10"},
+              {"os": "rockylinux", "version": "9",      "context": "rockylinux-9",    "file": "rockylinux-9/Containerfile"},
+              {"os": "rockylinux", "version": "9.8",    "context": "rockylinux-9",    "file": "rockylinux-9/Containerfile-9.8"},
+              {"os": "rockylinux", "version": "9.9",    "context": "rockylinux-9",    "file": "rockylinux-9/Containerfile-9.9"},
+              {"os": "rockylinux", "version": "10",     "context": "rockylinux-10",   "file": "rockylinux-10/Containerfile"},
+              {"os": "rockylinux", "version": "10.2",   "context": "rockylinux-10",   "file": "rockylinux-10/Containerfile-10.2"},
+              {"os": "rockylinux", "version": "10.3",   "context": "rockylinux-10",   "file": "rockylinux-10/Containerfile-10.3"},
+              {"os": "almalinux",  "version": "8",      "context": "almalinux-8",     "file": "almalinux-8/Containerfile"},
+              {"os": "almalinux",  "version": "8.9",    "context": "almalinux-8",     "file": "almalinux-8/Containerfile-8.9"},
+              {"os": "almalinux",  "version": "8.10",   "context": "almalinux-8",     "file": "almalinux-8/Containerfile-8.10"},
+              {"os": "almalinux",  "version": "9",      "context": "almalinux-9",     "file": "almalinux-9/Containerfile"},
+              {"os": "almalinux",  "version": "9.8",    "context": "almalinux-9",     "file": "almalinux-9/Containerfile-9.8"},
+              {"os": "almalinux",  "version": "9.9",    "context": "almalinux-9",     "file": "almalinux-9/Containerfile-9.9"},
+              {"os": "almalinux",  "version": "10",     "context": "almalinux-10",    "file": "almalinux-10/Containerfile"},
+              {"os": "almalinux",  "version": "10.2",   "context": "almalinux-10",    "file": "almalinux-10/Containerfile-10.2"},
+              {"os": "almalinux",  "version": "10.3",   "context": "almalinux-10",    "file": "almalinux-10/Containerfile-10.3"},
+              {"os": "leap",       "version": "15",     "context": "leap",            "file": "leap/Containerfile-15"},
+              {"os": "leap",       "version": "16",     "context": "leap",            "file": "leap/Containerfile-16.0"},
+              {"os": "leap",       "version": "16.0",   "context": "leap",            "file": "leap/Containerfile-16.0"},
+              {"os": "tumbleweed", "version": "latest", "context": "tumbleweed",      "file": "tumbleweed/Containerfile"},
+              {"os": "debian",     "version": "12",     "context": "debian",          "file": "debian/Containerfile-12"},
+              {"os": "debian",     "version": "13",     "context": "debian",          "file": "debian/Containerfile-13"},
+              {"os": "openeuler",  "version": "24.03",  "context": "openeuler-24.03", "file": "openeuler-24.03/Containerfile"},
+              {"os": "ubuntu",     "version": "24.04",  "context": "ubuntu",          "file": "ubuntu/Containerfile-24.04"},
+              {"os": "ubuntu",     "version": "26.04",  "context": "ubuntu",          "file": "ubuntu/Containerfile-26.04"}
+            ]
+        run: |
+          # "ALL" builds every image: schedules, manual runs, new branches and
+          # tags (no previous commit), or a previous commit that is gone.
+          changed='["ALL"]'
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; then
+            if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] \
+                && git diff --name-only "$BASE"...HEAD >"$RUNNER_TEMP/changed.txt"; then
+              changed=$(jq -cnR '[inputs]' <"$RUNNER_TEMP/changed.txt")
+            fi
+          fi
+          echo "changed: $changed"
+
+          selected=$(jq -c --argjson changed "$changed" '
+            ($changed | any(. == "ALL" or startswith(".github/workflows/"))) as $all
+            | map(.file) as $files
+            | map(select(. as $img
+                | $all or ($changed | any(. as $p
+                    | $p == $img.file
+                      or ($p | startswith($img.context + "/"))
+                         and ($files | any(. == $p) | not)))))
+          ' <<<"$IMAGES")
+          echo "selected: $(jq -c 'map(.os + ":" + .version)' <<<"$selected")"
+
+          echo "images=$selected" >>"$GITHUB_OUTPUT"
+          echo "any=$([ "$selected" = '[]' ] && echo false || echo true)" >>"$GITHUB_OUTPUT"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
     runs-on: ${{ matrix.arch.runner }}
 
     strategy:
@@ -25,34 +111,8 @@ jobs:
         arch:
           - {platform: linux/amd64, runner: ubuntu-latest,    platform_pair: linux-amd64}
           - {platform: linux/arm64, runner: ubuntu-24.04-arm, platform_pair: linux-arm64}
-        image:
-          - {os: rockylinux,  version: "8",      context: rockylinux-8,    file: rockylinux-8/Containerfile}
-          - {os: rockylinux,  version: "8.9",    context: rockylinux-8,    file: rockylinux-8/Containerfile-8.9}
-          - {os: rockylinux,  version: "8.10",   context: rockylinux-8,    file: rockylinux-8/Containerfile-8.10}
-          - {os: rockylinux,  version: "9",      context: rockylinux-9,    file: rockylinux-9/Containerfile}
-          - {os: rockylinux,  version: "9.8",    context: rockylinux-9,    file: rockylinux-9/Containerfile-9.8}
-          - {os: rockylinux,  version: "9.9",    context: rockylinux-9,    file: rockylinux-9/Containerfile-9.9}
-          - {os: rockylinux,  version: "10",     context: rockylinux-10,   file: rockylinux-10/Containerfile}
-          - {os: rockylinux,  version: "10.2",   context: rockylinux-10,   file: rockylinux-10/Containerfile-10.2}
-          - {os: rockylinux,  version: "10.3",   context: rockylinux-10,   file: rockylinux-10/Containerfile-10.3}
-          - {os: almalinux,   version: "8",      context: almalinux-8,     file: almalinux-8/Containerfile}
-          - {os: almalinux,   version: "8.9",    context: almalinux-8,     file: almalinux-8/Containerfile-8.9}
-          - {os: almalinux,   version: "8.10",   context: almalinux-8,     file: almalinux-8/Containerfile-8.10}
-          - {os: almalinux,   version: "9",      context: almalinux-9,     file: almalinux-9/Containerfile}
-          - {os: almalinux,   version: "9.8",    context: almalinux-9,     file: almalinux-9/Containerfile-9.8}
-          - {os: almalinux,   version: "9.9",    context: almalinux-9,     file: almalinux-9/Containerfile-9.9}
-          - {os: almalinux,   version: "10",     context: almalinux-10,    file: almalinux-10/Containerfile}
-          - {os: almalinux,   version: "10.2",   context: almalinux-10,    file: almalinux-10/Containerfile-10.2}
-          - {os: almalinux,   version: "10.3",   context: almalinux-10,    file: almalinux-10/Containerfile-10.3}
-          - {os: leap,        version: "15",     context: leap,            file: leap/Containerfile-15}
-          - {os: leap,        version: "16",     context: leap,            file: leap/Containerfile-16.0}
-          - {os: leap,        version: "16.0",   context: leap,            file: leap/Containerfile-16.0}
-          - {os: tumbleweed,  version: "latest", context: tumbleweed,      file: tumbleweed/Containerfile}
-          - {os: debian,      version: "12",     context: debian,          file: debian/Containerfile-12}
-          - {os: debian,      version: "13",     context: debian,          file: debian/Containerfile-13}
-          - {os: openeuler,   version: "24.03",  context: openeuler-24.03, file: openeuler-24.03/Containerfile}
-          - {os: ubuntu,      version: "24.04",  context: ubuntu,          file: ubuntu/Containerfile-24.04}
-          - {os: ubuntu,      version: "26.04",  context: ubuntu,          file: ubuntu/Containerfile-26.04}
+        # The image list lives in the changes job above.
+        image: ${{ fromJSON(needs.changes.outputs.images) }}
 
     permissions:
       contents: read
