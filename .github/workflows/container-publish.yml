@@ -13,7 +13,10 @@ on:
     tags: [ 'v*.*.*' ]
   pull_request:
     branches: [ "main" ]
-
+  # Rebuild every image weekly so published images pick up distribution
+  # updates (kernels, security fixes) without waiting for a commit.
+  schedule:
+    - cron: '0 6 * * 1'
 
 jobs:
   # Decide which images this run builds. Pull requests and pushes build only the
