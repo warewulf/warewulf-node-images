@@ -18,6 +18,13 @@ on:
   schedule:
     - cron: '0 6 * * 1'
 
+# A new push to a pull request cancels its previous run. Every other run gets
+# a group of its own: a queued push to main must not be dropped, because the
+# next push builds only what changed since that one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Decide which images this run builds. Pull requests and pushes build only the
   # images whose inputs changed; schedules, manual runs and new refs build all.
