@@ -162,6 +162,22 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/warewulf-${{ matrix.image.os }}
 
+      # Pull requests load the image into the local Docker engine for the smoke
+      # test below; everything else pushes it by digest.
+      - name: Choose build output
+        id: output
+        env:
+          EVENT: ${{ github.event_name }}
+          REPO: ghcr.io/${{ github.repository_owner }}/warewulf-${{ matrix.image.os }}
+          LOCAL: warewulf-smoke-test:${{ matrix.image.os }}-${{ matrix.image.version }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            echo "outputs=type=docker,name=${LOCAL}" >>"$GITHUB_OUTPUT"
+          else
+            echo "outputs=type=image,name=${REPO},oci-mediatypes=true,push-by-digest=true,name-canonical=true,push=true" >>"$GITHUB_OUTPUT"
+          fi
+          echo "local=${LOCAL}" >>"$GITHUB_OUTPUT"
+
       # Build single-platform image and push by content-addressed digest.
       # No tag is written here; the merge job assembles the manifest index.
       # https://github.com/docker/build-push-action
@@ -172,7 +188,7 @@ jobs:
           context: ${{ matrix.image.context }}
           file: ${{ matrix.image.file }}
           platforms: ${{ matrix.arch.platform }}
-          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/warewulf-${{ matrix.image.os }},oci-mediatypes=true,push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
+          outputs: ${{ steps.output.outputs.outputs }}
           labels: ${{ steps.meta.outputs.labels }}
           # Images that are published are built from scratch against a freshly
           # pulled base, so a cached package-update layer can't hide new packages.
@@ -182,10 +198,33 @@ jobs:
           cache-from: ${{ github.event_name == 'pull_request' && format('type=gha,scope={0}-{1}-{2}', matrix.image.os, matrix.image.version, matrix.arch.platform) || '' }}
           cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=min,scope={0}-{1}-{2}', matrix.image.os, matrix.image.version, matrix.arch.platform) || '' }}
 
+      # Check that the image can boot as a node: Warewulf finds a kernel (the
+      # globs are Warewulf's own kernel search paths) and there is an init.
+      - name: Smoke-test kernel and init
+        if: github.event_name == 'pull_request'
+        env:
+          IMAGE: ${{ steps.output.outputs.local }}
+          PLATFORM: ${{ matrix.arch.platform }}
+        run: |
+          docker run --rm --platform "$PLATFORM" --entrypoint /bin/sh "$IMAGE" -c '
+            status=0
+            if ls -d /boot/Image-* /boot/vmlinuz-linux* /boot/vmlinuz-* \
+                /lib/modules/*/vmlinuz /lib/modules/*/vmlinuz.gz 2>/dev/null | grep -q .; then
+              echo "kernel: $(ls -d /boot/Image-* /boot/vmlinuz-* /lib/modules/*/vmlinuz* 2>/dev/null | tr "\n" " ")"
+            else
+              echo "::error::No kernel in any of the paths Warewulf searches"; status=1
+            fi
+            if [ -x /sbin/init ]; then
+              echo "init: /sbin/init -> $(readlink -f /sbin/init)"
+            else
+              echo "::error::No executable /sbin/init"; status=1
+            fi
+            exit $status'
+
       - name: Export digest
         run: |
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="${{ steps.build.outputs.digest || steps.build.outputs.imageid }}"
           echo "${{ matrix.image.os }}:${{ matrix.image.version }} ${{ matrix.arch.platform }}" > "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
