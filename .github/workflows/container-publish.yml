@@ -179,7 +179,7 @@ jobs:
         run: |
           mkdir -p /tmp/digests
           digest="${{ steps.build.outputs.digest }}"
-          echo "${{ matrix.image.os }}:${{ matrix.image.version }}" > "/tmp/digests/${digest#sha256:}"
+          echo "${{ matrix.image.os }}:${{ matrix.image.version }} ${{ matrix.arch.platform }}" > "/tmp/digests/${digest#sha256:}"
 
       - name: Upload digest
         uses: actions/upload-artifact@v4
@@ -194,9 +194,12 @@ jobs:
 
   # Combine per-arch digests into a multi-arch manifest index, then sign.
   # On pull requests, logs the imagetools commands that would run without executing them.
+  # Runs after partial build failures too, so one failed build doesn't hold
+  # back every other image.
   merge:
     runs-on: ubuntu-latest
     needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
 
     permissions:
       contents: read
@@ -227,22 +230,48 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: sigstore/cosign-installer@v3.5.0
 
-      # Each digest file is named by its hash; its content is "{os}:{version}".
+      # Each digest file is named by its hash; its content is "{os}:{version} {platform}".
       # Group digests by image, create one manifest index per image, then sign.
+      # An image missing a platform (its build failed) is not published, so its
+      # multi-arch tag is never replaced by a single-arch one; the job then fails.
       # On PRs, log the imagetools commands instead of running them.
       # https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
       - name: Create manifest lists and sign
+        env:
+          # Keep in step with the arch axis of the build matrix.
+          PLATFORMS: linux/amd64 linux/arm64
         run: |
-          declare -A image_digests
+          shopt -s nullglob
+          declare -A image_digests image_platforms
           for f in /tmp/digests/*; do
             hash=$(basename "$f")
-            read -r os_version < "$f"
-            os="${os_version%%:*}"; version="${os_version#*:}"
+            read -r os_version platform < "$f"
+            os="${os_version%%:*}"
             repo="ghcr.io/${{ github.repository_owner }}/warewulf-${os}"
-            image_digests["${os}:${version}"]+=" ${repo}@sha256:${hash}"
+            image_digests["${os_version}"]+=" ${repo}@sha256:${hash}"
+            image_platforms["${os_version}"]+=" ${platform}"
           done
 
-          for key in "${!image_digests[@]}"; do
+          if [ "${#image_digests[@]}" -eq 0 ]; then
+            echo "::error::No image builds succeeded; nothing to publish."
+            exit 1
+          fi
+
+          incomplete=()
+          for key in $(printf '%s\n' "${!image_digests[@]}" | sort); do
+            missing=""
+            for p in $PLATFORMS; do
+              case "${image_platforms[$key]} " in
+                *" $p "*) ;;
+                *) missing+=" $p" ;;
+              esac
+            done
+            if [ -n "$missing" ]; then
+              echo "::error::Not publishing ${key}: no build for${missing}"
+              incomplete+=("$key")
+              continue
+            fi
+
             os="${key%%:*}"; version="${key#*:}"
             image="ghcr.io/${{ github.repository_owner }}/warewulf-${os}:${version}"
             if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -253,3 +282,5 @@ jobs:
               cosign sign --yes "${image}@${digest}"
             fi
           done
+
+          [ "${#incomplete[@]}" -eq 0 ]
