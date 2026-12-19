@@ -167,8 +167,13 @@ jobs:
           platforms: ${{ matrix.arch.platform }}
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/warewulf-${{ matrix.image.os }},oci-mediatypes=true,push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image.os }}-${{ matrix.image.version }}-${{ matrix.arch.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image.os }}-${{ matrix.image.version }}-${{ matrix.arch.platform }}
+          # Images that are published are built from scratch against a freshly
+          # pulled base, so a cached package-update layer can't hide new packages.
+          # Pull requests use a small cache to speed up re-runs.
+          no-cache: ${{ github.event_name != 'pull_request' }}
+          pull: ${{ github.event_name != 'pull_request' }}
+          cache-from: ${{ github.event_name == 'pull_request' && format('type=gha,scope={0}-{1}-{2}', matrix.image.os, matrix.image.version, matrix.arch.platform) || '' }}
+          cache-to: ${{ github.event_name == 'pull_request' && format('type=gha,mode=min,scope={0}-{1}-{2}', matrix.image.os, matrix.image.version, matrix.arch.platform) || '' }}
 
       - name: Export digest
         run: |
