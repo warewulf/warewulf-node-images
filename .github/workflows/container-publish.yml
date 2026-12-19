@@ -9,8 +9,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
-    # Publish semver tags as releases.
-    tags: [ 'v*.*.*' ]
   pull_request:
     branches: [ "main" ]
   # Rebuild every image weekly so published images pick up distribution
@@ -27,7 +25,7 @@ concurrency:
 
 jobs:
   # Decide which images this run builds. Pull requests and pushes build only the
-  # images whose inputs changed; schedules, manual runs and new refs build all.
+  # images whose inputs changed; schedules, manual runs and new branches build all.
   #
   # An image's inputs are its own Containerfile, everything else in its context
   # directory (Makefile, Containerfile templates, excludes, image_exit.sh) and
@@ -85,8 +83,8 @@ jobs:
               {"os": "ubuntu",     "version": "26.04",  "context": "ubuntu",          "file": "ubuntu/Containerfile-26.04"}
             ]
         run: |
-          # "ALL" builds every image: schedules, manual runs, new branches and
-          # tags (no previous commit), or a previous commit that is gone.
+          # "ALL" builds every image: schedules, manual runs, new branches (no
+          # previous commit), or a previous commit that is gone.
           changed='["ALL"]'
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; then
             if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ] \
